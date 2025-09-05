@@ -1,0 +1,7 @@
+streamlit==1.37.1
+paho-mqtt==2.1.0
+plotly==5.22.0
+orjson==3.10.3
+requests==2.32.3
+numpy==1.26.4
+pandas==2.2.2

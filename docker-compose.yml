@@ -1,0 +1,110 @@
+services:
+  mosquitto:
+    image: eclipse-mosquitto:2
+    container_name: mosquitto
+    volumes:
+      - ./mosquitto/config:/mosquitto/config
+      - ./mosquitto/data:/mosquitto/data
+      - ./mosquitto/log:/mosquitto/log
+    ports:
+      - "1883:1883"
+      - "9001:9001"
+    healthcheck:
+      test: ["CMD-SHELL", "python - <<'PY'\nimport socket; s=socket.socket(); s.settimeout(2); s.connect(('localhost',1883)); s.close(); print('ok')\nPY"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  influxdb:
+    image: influxdb:2.7
+    container_name: influxdb
+    environment:
+      - DOCKER_INFLUXDB_INIT_MODE=setup
+      - DOCKER_INFLUXDB_INIT_USERNAME=${INFLUX_USERNAME:-admin}
+      - DOCKER_INFLUXDB_INIT_PASSWORD=${INFLUX_PASSWORD:-admin12345}
+      - DOCKER_INFLUXDB_INIT_ORG=${INFLUX_ORG:-anomaly}
+      - DOCKER_INFLUXDB_INIT_BUCKET=${INFLUX_BUCKET:-telemetry}
+      - DOCKER_INFLUXDB_INIT_ADMIN_TOKEN=${INFLUX_TOKEN:-dev-token}
+    volumes:
+      - influxdb-data:/var/lib/influxdb2
+    ports:
+      - "8086:8086"
+
+  backend:
+    build:
+      context: .
+      dockerfile: ./services/backend/Dockerfile
+    container_name: backend
+    environment:
+      - MQTT_HOST=mosquitto
+      - MQTT_PORT=1883
+      - MQTT_USERNAME=${MQTT_USERNAME:-}
+      - MQTT_PASSWORD=${MQTT_PASSWORD:-}
+      - ALERT_EMAIL_TO=${ALERT_EMAIL_TO:-}
+      - ALERT_EMAIL_FROM=${ALERT_EMAIL_FROM:-}
+      - ALERT_EMAIL_APP_PASSWORD=${ALERT_EMAIL_APP_PASSWORD:-}
+      - DETECTOR_METHOD=${DETECTOR_METHOD:-zscore}
+      - DETECTOR_WINDOW=${DETECTOR_WINDOW:-200}
+      - DETECTOR_THRESH=${DETECTOR_THRESH:-3.0}
+      - INFLUX_URL=${INFLUX_URL:-http://influxdb:8086}
+      - INFLUX_TOKEN=${INFLUX_TOKEN:-dev-token}
+      - INFLUX_ORG=${INFLUX_ORG:-anomaly}
+      - INFLUX_BUCKET=${INFLUX_BUCKET:-telemetry}
+      - MODEL_DIR=/app/models
+    volumes:
+      - models-data:/app/models
+    depends_on:
+      - mosquitto
+      - influxdb
+    ports:
+      - "8000:8000"
+    healthcheck:
+      test: ["CMD-SHELL", "python - <<'PY'\nimport urllib.request,sys;\ntry:\n  urllib.request.urlopen('http://localhost:8000/health', timeout=3)\n  print('ok')\nexcept Exception as e:\n  sys.exit(1)\nPY"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  generator:
+    build:
+      context: .
+      dockerfile: ./services/generator/Dockerfile
+    container_name: generator
+    environment:
+      - MQTT_HOST=mosquitto
+      - MQTT_PORT=1883
+      - MQTT_USERNAME=${MQTT_USERNAME:-}
+      - MQTT_PASSWORD=${MQTT_PASSWORD:-}
+      - GEN_CONFIG=/app/config/scenario.yaml
+    volumes:
+      - ./services/generator/config:/app/config
+    depends_on:
+      - mosquitto
+
+  streamlit:
+    build:
+      context: .
+      dockerfile: ./services/streamlit_app/Dockerfile
+    container_name: streamlit
+    environment:
+      - MQTT_HOST=mosquitto
+      - MQTT_PORT=1883
+      - MQTT_USERNAME=${MQTT_USERNAME:-}
+      - MQTT_PASSWORD=${MQTT_PASSWORD:-}
+      - BACKEND_URL=http://backend:8000
+    depends_on:
+      - mosquitto
+      - backend
+    ports:
+      - "8501:8501"
+    healthcheck:
+      test: ["CMD-SHELL", "python - <<'PY'\nimport urllib.request,sys;\ntry:\n  urllib.request.urlopen('http://localhost:8501/_stcore/health', timeout=3)\n  print('ok')\nexcept Exception as e:\n  sys.exit(1)\nPY"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+networks:
+  default:
+    name: anomaly_mvp_net
+volumes:
+  influxdb-data:
+  models-data:

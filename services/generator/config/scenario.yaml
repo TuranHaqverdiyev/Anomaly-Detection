@@ -1,0 +1,23 @@
+# Example generator config
+rate_hz: 2
+devices: ["dev-001", "dev-002"]
+base:
+  amp: 1.5
+  freq: 0.02
+  trend: 0.0
+  noise: 0.1
+anomaly:
+  point_prob: 0.01
+  context_prob: 0.01
+  collective_prob: 0.01
+  collective_len: 8
+  magnitude: 3.0
+  # New controls to avoid overwhelming models with frequent spikes
+  cooldown_steps: 20         # min steps between anomaly starts
+  window_steps: 200          # sliding window length in steps
+  max_per_window: 5          # max anomalies allowed per window
+  type_weights:              # optional override for anomaly type mixing
+    point: 0.5
+    context: 0.3
+    collective: 0.2
+  context_width: 60          # width for contextual duty cycle
